@@ -3,31 +3,32 @@
 venv/
 env/
 
-# Python cache and tests
+# Python cache and test artifacts
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
+.coverage
+htmlcov/
 
-# VS Code and operating system
+# Editors and operating systems
 .vscode/
 *.code-workspace
 .DS_Store
 Thumbs.db
 
-# Raw WFTS data
+# Raw WFTS data and internal documents
 data/raw/*
 !data/raw/.gitkeep
 
-# Generated results
+# Reproducible generated outputs
 data/processed/*
 !data/processed/.gitkeep
 
-# Temporary files
+# Temporary files and secrets
 tmp/
 temp/
 *.log
-
-# Secrets
 .env
 .streamlit/secrets.toml
+

@@ -1,0 +1,30 @@
+# WFTS Digital Twin
+
+Interactive analysis and thermodynamic modeling for the USC Liquid Propulsion Laboratory Water Flow Test Stand (WFTS).
+
+## Current stage
+
+PR 0 establishes a safe, tested repository scaffold. Raw WFTS data are intentionally excluded from Git and remain unchanged in `data/raw/`.
+
+## Local setup (Windows PowerShell)
+
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pip install -r requirements-dev.txt
+pytest
+```
+
+## Local data
+
+Place the three WFTS ZIP archives and internal P&ID in `data/raw/`. This directory is ignored except for `.gitkeep`.
+
+## Default fluid
+
+The initial default is deionized water at 22 °C. Temperature remains configurable, and later model stages will compute temperature-dependent properties.
+
+## Repository workflow
+
+Development occurs on feature branches and is merged through reviewed pull requests. The first implementation branch is `chore/repo-scaffold`.
+
