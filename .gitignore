@@ -1,0 +1,33 @@
+# Python environments
+.venv/
+venv/
+env/
+
+# Python cache and tests
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# VS Code and operating system
+.vscode/
+*.code-workspace
+.DS_Store
+Thumbs.db
+
+# Raw WFTS data
+data/raw/*
+!data/raw/.gitkeep
+
+# Generated results
+data/processed/*
+!data/processed/.gitkeep
+
+# Temporary files
+tmp/
+temp/
+*.log
+
+# Secrets
+.env
+.streamlit/secrets.toml
