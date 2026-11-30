@@ -1,0 +1,28 @@
+fluid:
+  name: deionized_water
+  temperature_c: 22.0
+  downstream_pressure_psig: 0.0
+  downstream_pressure_basis: assumed_atmospheric
+
+event_detection:
+  sample_period_s: 0.0018
+  pressure_threshold_psi: 25.0
+  command_to_flow_delay_s: null
+  use_signal_based_window: true
+
+quality:
+  normal_pressure_min_psig: 200.0
+  normal_pressure_max_psig: 675.0
+  minimum_load_fit_r2: 0.95
+  low_pressure_action: flag
+
+flowmeter:
+  model: IFM_SU8621
+  minimum_flow_gpm: 0.26
+  maximum_flow_gpm: 63.4
+  accuracy_percent_reading: 1.0
+  accuracy_percent_full_scale: 0.5
+  response_time_s: null
+  resolution_gpm: null
+  verification_status: partially_verified
+

@@ -1,0 +1,53 @@
+campaigns:
+  feb_mar_2025:
+    date_start: "2025-02-01"
+    date_end: "2025-03-31"
+    flow_valve: PBV-402
+    upstream_pressure_channel: PT401
+    tank_pressure_channel: null
+    status: unverified
+    notes: Moving pressure channel inferred from historical signals; verify physically.
+
+  april_2025_oxidizer:
+    date_start: "2025-04-01"
+    date_end: "2025-04-30"
+    flow_valve: PBV-402
+    upstream_pressure_channel: PT402
+    tank_pressure_channel: PT302
+    downstream_pressure_channel: null
+    status: verified_by_legacy_reproduction
+    notes: PT402 mapping reproduces historical MATLAB Cv results.
+
+  july_2025:
+    date_start: "2025-07-01"
+    date_end: "2025-07-31"
+    flow_valve: PBV-401
+    upstream_pressure_channel: PT401
+    tank_pressure_channel: PT301
+    downstream_pressure_channel: null
+    status: unverified
+
+  january_2026_nomad_ox:
+    date_start: "2026-01-13"
+    date_end: "2026-01-13"
+    flow_valve: PBV-402
+    upstream_pressure_candidates:
+      - PT403
+      - PT302
+    downstream_pressure_channel: null
+    status: unverified
+    notes: All four files are Nomad oxidizer-injector data; do not select a final pressure channel yet.
+
+p_and_id_context:
+  PT301: regulated Tank 1 pressure line
+  PT302: regulated Tank 2 pressure line
+  PT401: PBV-401 test branch
+  PT402: PBV-402 test branch
+  PT403: not shown on available P_and_ID
+  PT404: not shown on available P_and_ID
+
+load_cells:
+  channels: [LC401, LC402, LC403, LC404]
+  total_method: sum
+  observed_collection_sign: increasing
+

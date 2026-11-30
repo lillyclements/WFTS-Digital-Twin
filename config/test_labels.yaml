@@ -1,0 +1,11 @@
+labels:
+  "2026-01-13":
+    test_article: Nomad oxidizer injector
+    confidence: confirmed_by_user
+    notes: Applies to all four January 13 files.
+
+rules:
+  allow_folder_label_when_unambiguous: true
+  conflicting_folder_labels_become: unknown
+  infer_orifice_identity_from_cv: false
+
