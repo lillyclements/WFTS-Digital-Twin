@@ -1,0 +1,8 @@
+streamlit>=1.50
+plotly>=5.20
+numpy
+pandas
+scipy
+pytest
+tomli; python_version < "3.11"
+scikit-learn

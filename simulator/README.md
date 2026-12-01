@@ -1,0 +1,77 @@
+# WFTS Injector Flow Simulator
+
+An interactive simulator of the USC Liquid Propulsion Laboratory Water Flow Test Stand (WFTS), built for AME 310 (Part F: steady-flow devices combined with transient tanks).
+
+You pick one of the injectors found in the data, set the regulator pressure, flow time and water load (up to 7 gal), and run the stand. The app then shows:
+
+1. load cell mass vs time, where the slope is the mass flow
+2. mass flow vs time
+3. a second tab showing the same run measured with the FS-102 flowmeter (ifm SU8621 ultrasonic) instead, and how the two methods compare
+4. Cv vs Q for every real and simulated run, showing that Cv stays constant as pressure changes
+
+**Clear runs and reset** puts every input back to its default, clears your simulated runs and blanks the graphs until you change something.
+
+## Run it
+
+```
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+## How it works
+
+- **Flow path** (ox side of the P&ID): PI-302 → REG-302 → WT-202 → PBV-402 → FS-102 → PT402 → test article → catch tank on LC401-404
+- **Model** (`wfts_model.py`): transient mass and energy balances on the pressurant tank and WT-202 ullage, a steady-flow regulator (h_in = h_out), and steady flow through the feed line and injector, Q = Cv√(ΔP/SG).
+- **Data reduction**: the same method as the team's `WFTS_SAv4` MATLAB script. The run starts when PT402 passes 25 psi, 1.8 s and 0.36 s are trimmed from the ends, the load cell slope gives ṁ, then Q = Δm/(ρΔt) and Cv = Q√(SG/ΔP).
+- **Flowmeter model**: SU8621 spec sheet. Range 0.26–63.4 gpm, accuracy ±(1% of reading + 0.5% of full scale), repeatability ±0.2% FS, resolution 0.02 gpm, response under 0.25 s. Each simulated run gets one fixed calibration error inside that spec.
+- **Injectors**: 130 clean runs from Feb to Apr 2025, not labeled by injector. They're grouped by measured Cv with a Gaussian mixture, and the number of groups is chosen by the lowest BIC (1 to 8 tried), which gives 5 (A lowest Cv, E highest). Valve characterization runs (needle valve and ball valve folders) are left out.
+- **Uncertainty**: Cv uncertainty comes from the real runs using the team's WFTS_SAv4 method (Kline-McClintock, 95% prediction interval on the load-cell fit, PT error = 1% of reading + 2σ). The flowmeter tab combines the SU8621 spec with the same real PT error.
+- **Real vs simulated**: the app labels everything simulated, and a "Data sources" table at the bottom lists what is real, from spec sheets, estimated, assumed or simulated.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `app.py` | Streamlit interface |
+| `wfts_model.py` | Thermodynamic model, synthetic load cell signal, data reduction |
+| `wfts_viz.py` | Animated stand and injector drawings |
+| `data/injector_runs.csv` | One row per real run: injector, ΔP, Q, ṁ, Cv |
+| `data/injectors.csv` | Summary per injector |
+| `scripts/process_all.py` | Raw DAQ files → one row per flow |
+| `scripts/build_injector_tables.py` | Clusters runs into injectors and writes the two CSVs |
+| `scripts/extract_lc_noise.py` | Real load-cell noise per injector for the simulator |
+| `scripts/exclusion.py` | Exclusion step: writes `data/exclusion_manifest.csv` |
+| `config/exclusion.toml` | Exclusion thresholds |
+| `tests/test_exclusion.py` | Exclusion tests, including the 17-file regression check |
+
+The raw DAQ files aren't in this repo. To rebuild the tables:
+
+```
+python scripts/exclusion.py "path/to/raw/data"
+python scripts/process_all.py "path/to/raw/data" runs.csv
+python scripts/build_injector_tables.py runs.csv
+python scripts/extract_lc_noise.py "path/to/raw/data" runs.csv
+```
+
+`extract_lc_noise.py` saves one real load-cell wiggle per injector (`data/lc_noise.csv`). The simulator adds it to the simulated catch-tank mass, so the load-cell plot has real measured noise.
+
+The stand, the readouts and the graphs play back together in the browser (`wfts_viz.py`), so pausing freezes all of them at the same instant. Load-cell Q, Cv and mass flow are calculated once, when the test ends; the flowmeter values update live. Double-click an underlined value to see its calculation. Each finished test is added to the Cv plot automatically. Graphs are static (no clicking), so nothing can be hidden. `static/plotly.min.js` is served by Streamlit (`enableStaticServing` in `.streamlit/config.toml`) so the graphs work without internet. KaTeX (`static/katex`, MIT licence) renders the equations.
+
+## Data exclusion
+
+`scripts/exclusion.py` writes `data/exclusion_manifest.csv`, with one row per raw file and a status of `accept`, `reject` or `duplicate`, plus a reason. Raw files are never deleted or edited. `process_all.py` only reads accepted files, `build_injector_tables.py` drops anything not accepted, and the app lists every excluded file with its reason.
+
+- Sentinels (pressure ≤ −3500 psi, load cells at multiples of about −65000 lbm) are masked as NaN before any calculation. Rows are kept.
+- Byte-identical duplicate files are removed from the analysis.
+- Reject reasons: `no_flow_event`, `nonpositive_dp`, `no_load_increase`. The rules are in the docstring of `scripts/exclusion.py`.
+- All thresholds are in `config/exclusion.toml`.
+- Tests: set `WFTS_RAW_DIR` to the raw data folder, then run `python -m pytest tests -v`. The regression test checks the 17 known rejects. It currently fails, and `docs/exclusion_regression_report.md` explains each difference.
+
+## Assumptions
+
+- N2 is an ideal gas with constant specific heats; water is incompressible, SG = 1
+- Pressurant tank and ullage are adiabatic
+- Water side is quasi-steady (no line inertia); the first ~1.8 s of each run is skipped for this reason
+- The injector sprays into air, so the PT402 gauge reading equals the injector ΔP
+- Cv is a constant of the geometry (turbulent, non-cavitating flow)
+- Pressurant tank size, regulator flow area and WT-202 volume are estimates
