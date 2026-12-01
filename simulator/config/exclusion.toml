@@ -1,0 +1,27 @@
+# Data-exclusion settings for WFTS raw test files.
+# Every threshold the exclusion rules use lives here; scripts/exclusion.py hard-codes none of them.
+
+[sentinels]
+# DAQ sentinel values are masked as NaN before any calculation. Rows are never deleted.
+pressure_at_or_below_psi = -3500.0     # pressure sentinels are about -4000 / -5000
+load_cell_unit_lbm = -65000.0          # load-cell sentinels are multiples of about -65000
+load_cell_tolerance_lbm = 1000.0       # |value - k * unit| <= tolerance, k >= 1, counts as a sentinel
+
+[flow_event]
+test_pressure_channels = ["PT401", "PT402"]   # fuel and ox injector inlet PTs
+baseline_window_s = 1.0                # pre-flow baseline = median of the first N seconds
+pressure_rise_psi = 25.0               # event: pressure > baseline + this ...
+min_event_duration_s = 1.0             # ... continuously for at least this long
+load_rate_lbm_s = 0.05                 # or: total load rises faster than this ...
+load_rate_window_s = 1.0               # ... measured as the slope over a sliding window this long
+
+[steady_window]
+start_offset_s = 0.5                   # skip this long after the event starts
+end_offset_s = 0.2                     # stop this long before the event ends
+plateau_lo_frac = 0.15                 # then keep the central 15 % ...
+plateau_hi_frac = 0.85                 # ... to 85 % of what is left
+
+[rejection]
+downstream_pressure_psig = 0.0         # injector sprays to atmosphere
+min_pressure_drop_psi = 0.0            # reject if mean dP <= this  (nonpositive_dp)
+min_load_slope_lbm_s = 0.0             # reject if fitted slope <= this  (no_load_increase)
