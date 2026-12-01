@@ -6,9 +6,9 @@ Flow path (ox side of the USC LPL Water Flow Test Stand P&ID):
 
     PI-302 (GN2) -> REG-302 -> WT-202 ullage | water -> PBV-402 -> PT402 -> injector -> catch tank on LC401-404
 
-    PI-302 pressurant tank   transient control volume (rigid, adiabatic)
+    PI-302 pressurant tank   transient control volume (rigid, heat through the wall: UA)
     REG-302 regulator        steady-flow throttle, h_in = h_out
-    WT-202 ullage gas        transient control volume, boundary moves as water leaves
+    WT-202 ullage gas        transient control volume, boundary moves as water leaves, heat through the wall
     feed line + PBV-402      steady flow, small pressure loss (Cv_feed)
     injector                 steady flow, Q = Cv * sqrt(dP / SG)
     catch tank               transient control volume, weighed by the load cells
@@ -16,8 +16,12 @@ Flow path (ox side of the USC LPL Water Flow Test Stand P&ID):
 Assumptions (flagged so they can go straight into the report):
   - N2 is an ideal gas with constant cp, cv (gamma = 1.4). Fine below ~1000 psi.
   - Water is incompressible, SG = 1, 62.4 lbm/ft^3. Breaks down if the flow cavitates.
-  - Pressurant tank and ullage are adiabatic (no heat from the walls). Real tanks fall
-    between adiabatic and isothermal, so ullage temperature drop is an upper bound.
+  - Pressurant tank and ullage exchange heat with the room through their walls,
+    Q_dot = UA (T_amb - T_gas), positive into the gas. The UA values are estimates, not
+    measurements. UA = 0 gives the adiabatic limit (isentropic blowdown); a very large UA
+    approaches isothermal. Real tanks fall between the two.
+  - Feed-line water exchanges heat with the room the same way (m_dot cp dT = -Q_dot), which
+    only changes the water temperature, not the flow.
   - Regulator is an adiabatic throttle, so gas leaves it at the pressurant tank temperature.
   - Water side is quasi-steady: no line inertia or water hammer. Wrong for the first ~1 s
     after the valve opens, which is why the data reduction skips the start of each run.
@@ -85,7 +89,14 @@ class Run:
     p_press_psig: float = 850.0     # PI-302 starting pressure (rated 900 psig)
     cda_reg_mm2: float = 12.0       # REG-302 effective flow area (estimate)
     reg_band_psi: float = 15.0      # regulator droop band
-    t0_K: float = 293.15
+    t0_K: float = 293.15            # starting gas temperature in both tanks
+    # heat transfer. UA values are ESTIMATES, not measurements: natural convection,
+    # h ~ 10 W/m^2-K times the wall area. UA = 0 gives the adiabatic case.
+    t_amb_K: float = 293.15         # room temperature
+    t_water_K: float = 293.15       # water temperature entering the feed line
+    ua_press_w_k: float = 6.0       # PI-302 pressurant tank wall conductance (W/K)
+    ua_ullage_w_k: float = 3.0      # WT-202 ullage wall conductance (W/K)
+    ua_line_w_k: float = 2.0        # feed-line wall conductance (W/K)
 
 
 def simulate(r: Run, n_out=600):
@@ -114,8 +125,10 @@ def simulate(r: Run, n_out=600):
     def rhs(t, y):
         mp, Tp, mu, Tu, Vw, mc = y
         Pp, Pu, Vu, mdot_g, Q, _, _ = state(y)
-        dTp = -mdot_g * R_N2 * Tp / (mp * CV_N2)                        # tank blowdown energy balance
-        dTu = (mdot_g * (CP_N2 * Tp - CV_N2 * Tu) - Pu * Q) / (mu * CV_N2)  # ullage: gas in, boundary work out
+        q_p = r.ua_press_w_k * (r.t_amb_K - Tp)                         # wall heat into the pressurant gas
+        q_u = r.ua_ullage_w_k * (r.t_amb_K - Tu)                        # wall heat into the ullage gas
+        dTp = (-mdot_g * R_N2 * Tp + q_p) / (mp * CV_N2)                # tank blowdown energy balance
+        dTu = (mdot_g * (CP_N2 * Tp - CV_N2 * Tu) - Pu * Q + q_u) / (mu * CV_N2)  # ullage: gas in, boundary work out, wall heat in
         return [-mdot_g, dTp, mdot_g, dTu, -Q, RHO_W * Q]
 
     def empty(t, y):
@@ -129,12 +142,126 @@ def simulate(r: Run, n_out=600):
         y = sol.y[:, i]
         Pp, Pu, Vu, mdot_g, Q, q_gpm, p_inj = state(y)
         rows.append(dict(t=t, p_press=(Pp - P_ATM) / PSI, p_tank=(Pu - P_ATM) / PSI, p_inj=p_inj,
-                         T_ullage_C=y[3] - 273.15, water_gal=y[4] * 1000 / GAL,
+                         T_ullage_C=y[3] - 273.15, T_press_C=y[1] - 273.15, water_gal=y[4] * 1000 / GAL,
+                         q_wall_ullage_w=r.ua_ullage_w_k * (r.t_amb_K - y[3]),
+                         q_wall_press_w=r.ua_press_w_k * (r.t_amb_K - y[1]),
                          m_catch_lbm=y[5] / LBM, mdot_lbm_s=RHO_W * Q / LBM, q_gpm=q_gpm))
     df = pd.DataFrame(rows)
     ran_dry = len(sol.t_events[0]) > 0
     t_dry = float(sol.t_events[0][0]) if ran_dry else None
     return df, ran_dry, t_dry
+
+
+# ------------------------------------------------------------------ heat transfer summary
+CP_WATER = 4182.0               # J/kg-K
+_trapz = getattr(np, "trapezoid", None) or np.trapz
+
+
+def heat_summary(df, run):
+    """Heat into each tank over the run (time integral of Q_dot, positive into the gas), the gas
+    temperature changes, and the feed-line water outlet temperature from m_dot cp dT = -Q_dot:
+        T_out = T_amb + (T_water - T_amb) exp(-UA_line / (m_dot cp))
+    with m_dot taken at mid-run. The feed-line heat equals UA times the log-mean temperature difference."""
+    t = df.t.values
+    e_press = float(_trapz(df.q_wall_press_w.values, t)) if len(t) > 1 else 0.0
+    e_ullage = float(_trapz(df.q_wall_ullage_w.values, t)) if len(t) > 1 else 0.0
+    mdot = float(np.interp(t[-1] / 2, t, df.mdot_lbm_s.values)) * LBM if len(t) else 0.0   # kg/s
+    t_in, t_amb, ua = run.t_water_K, run.t_amb_K, run.ua_line_w_k
+    if mdot > 0 and ua > 0:
+        t_out = t_amb + (t_in - t_amb) * np.exp(-ua / (mdot * CP_WATER))
+    else:
+        t_out = t_in
+    q_line = mdot * CP_WATER * (t_in - t_out)                    # heat lost by the water (W)
+    a, b = t_in - t_amb, t_out - t_amb
+    lmtd = (a - b) / np.log(a / b) if a != 0 and b != 0 and a != b and a * b > 0 else a
+    return dict(e_press_J=e_press, e_ullage_J=e_ullage,
+                dT_press_K=float(df.T_press_C.iloc[-1] - df.T_press_C.iloc[0]),
+                dT_ullage_K=float(df.T_ullage_C.iloc[-1] - df.T_ullage_C.iloc[0]),
+                mdot_mid_kg_s=mdot, t_water_in_K=t_in, t_water_out_K=float(t_out),
+                dT_water_K=float(t_out - t_in), q_line_w=float(q_line), lmtd_K=float(lmtd))
+
+
+# ------------------------------------------------------------------ steady state vs isentropic
+def _cv_total(run):
+    return 1 / np.sqrt(1 / run.cv_feed ** 2 + 1 / run.cv_inj ** 2)
+
+
+def reference_cases(run, n_out=600):
+    """Three reference predictions over the run time, same injector + feed line (Cv in series) and
+    same water load, no regulator:
+      steady state  tank pressure held at the setpoint, Q = Cv_tot sqrt(P), mass grows linearly
+      isentropic    closed adiabatic reversible ullage, P V^gamma = const
+      isothermal    closed ullage at constant temperature, P V = const
+    Water stops when the tank is empty. Pressures in psig, masses in lbm."""
+    Vt = run.v_tank_L / 1000
+    Vw0 = min(run.water_gal, MAX_WATER_GAL) * GAL / 1000
+    Vu0 = Vt - Vw0
+    P0 = run.p_set_psig * PSI + P_ATM
+    cvt = _cv_total(run)
+    t = np.linspace(0, run.flow_time_s, n_out)
+
+    # steady state: constant Q until the water runs out
+    q_ss = q_from_cv(cvt, run.p_set_psig) * GPM                  # m^3/s
+    vout_ss = np.minimum(q_ss * t, Vw0)
+    out = dict(t=t, p_steady=np.full_like(t, run.p_set_psig), m_steady=RHO_W * vout_ss / LBM,
+               q_steady=np.where(q_ss * t < Vw0, q_ss / GPM, 0.0))
+
+    for name, k in (("isen", GAMMA), ("isoth", 1.0)):
+        def pres(vw):
+            return P0 * (Vu0 / (Vt - vw)) ** k
+
+        def rhs(_, y):
+            vw = y[0]
+            if vw <= 0:
+                return [0.0]
+            return [-q_from_cv(cvt, max(pres(vw) - P_ATM, 0.0) / PSI) * GPM]
+
+        def empty(_, y):
+            return y[0]
+        empty.terminal = True
+        sol = solve_ivp(rhs, (0, run.flow_time_s), [Vw0], method="LSODA", t_eval=t, events=empty,
+                        rtol=1e-10, atol=1e-12, max_step=0.05)
+        vw = np.zeros_like(t)                                  # after the tank empties, it stays empty
+        vw[:len(sol.t)] = np.clip(sol.y[0], 0, None)
+        p = pres(vw)
+        out[f"p_{name}"] = (p - P_ATM) / PSI
+        out[f"m_{name}"] = RHO_W * (Vw0 - vw) / LBM
+        out[f"vw_{name}_m3"] = vw
+        out[f"q_{name}"] = np.where(vw > 0, q_from_cv(cvt, np.clip(p - P_ATM, 0, None) / PSI), 0.0)
+    p_isen_abs = P0 * (Vu0 / (Vt - out["vw_isen_m3"])) ** GAMMA
+    out["T_ratio_isen"] = (p_isen_abs / P0) ** ((GAMMA - 1) / GAMMA)
+    out["T_ratio_isoth"] = np.ones_like(t)
+    return pd.DataFrame(out)
+
+
+def pressurant_isentropic_check(df, run):
+    """Pressurant tank: simulated temperature vs the isentropic prediction at the same pressure,
+    T_isen = T0 (P/P0)^((gamma-1)/gamma). With UA = 0 they match; heat from the wall pulls the
+    simulated gas above the isentropic line."""
+    P0 = run.p_press_psig * PSI + P_ATM
+    P = df.p_press.values * PSI + P_ATM
+    t_model = df.T_press_C.values + 273.15
+    t_isen = run.t0_K * (P / P0) ** ((GAMMA - 1) / GAMMA)
+    return pd.DataFrame(dict(t=df.t.values, p_press_psig=df.p_press.values, T_model_K=t_model,
+                             T_isen_K=t_isen, gap_K=t_model - t_isen))
+
+
+def comparison_table(df, ref, run):
+    """One row per case: final tank pressure, mean Q over the flow time, mass collected, and the
+    % mass difference vs steady state."""
+    dur = run.flow_time_s
+    rows = [("Steady state", ref.p_steady.iloc[-1], ref.m_steady.iloc[-1]),
+            ("Isentropic", ref.p_isen.iloc[-1], ref.m_isen.iloc[-1]),
+            ("Isothermal", ref.p_isoth.iloc[-1], ref.m_isoth.iloc[-1]),
+            ("Full model", df.p_tank.iloc[-1], df.m_catch_lbm.iloc[-1])]
+    m_ss = ref.m_steady.iloc[-1]
+    out = []
+    for name, p, m in rows:
+        q_mean = m * LBM / RHO_W / dur / GPM if dur > 0 else 0.0
+        out.append({"Case": name, "Final tank pressure (psig)": float(p), "Mean Q (gpm)": float(q_mean),
+                    "Mass collected (lbm)": float(m),
+                    "Mass vs steady state (%)": float((m / m_ss - 1) * 100) if m_ss > 0 else 0.0})
+    return pd.DataFrame(out)
 
 
 def load_cell_trace(df, noise_resid_lbm, tare_lbm, p_std_frac=0.0, noise_fs=50.0, fs=500.0, pre_s=2.0, post_s=2.0, seed=0):
