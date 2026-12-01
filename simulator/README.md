@@ -18,23 +18,38 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
+## Pages
+
+- **Intro:** full-screen animation of a methane engine. You set the LOX and methane injector Cv and watch the mixture ratio; at the right mix the rocket lifts off and reveals the way in. "Skip intro" is always there. If `static/intro.mp4` exists, it plays muted behind the scene.
+- **Tour (optional):** after the intro, the app asks if you want a tour. It dims the screen except one part of the stand at a time and explains it: the injectors, Cv, PT402, the load cells, the flowmeter, and how Cv is calculated. The Tutorial button brings it back.
+- **Test stand (home):** pick an injector, set the run, watch the live test. Tabs for load cells and flowmeter, plus Cv vs Q. A big TRY MISSIONS button sits at the bottom.
+- **Missions:** six short learning games, each on the full test stand: Cv stays the same, Hit the test flow, Don't run dry, Name that injector, Which sensor wins?, What broke? Each starts with a click-through explainer, gives feedback after every test, has hints, and has no limit on tries. Nothing needs to be calculated by hand.
+- **What you learned:** after each mission: what you did (with your numbers), what the simulator did, and the theory.
+
 ## How it works
 
 - **Flow path** (ox side of the P&ID): PI-302 → REG-302 → WT-202 → PBV-402 → FS-102 → PT402 → test article → catch tank on LC401-404
 - **Model** (`wfts_model.py`): transient mass and energy balances on the pressurant tank and WT-202 ullage, a steady-flow regulator (h_in = h_out), and steady flow through the feed line and injector, Q = Cv√(ΔP/SG).
 - **Data reduction**: the same method as the team's `WFTS_SAv4` MATLAB script. The run starts when PT402 passes 25 psi, 1.8 s and 0.36 s are trimmed from the ends, the load cell slope gives ṁ, then Q = Δm/(ρΔt) and Cv = Q√(SG/ΔP).
-- **Flowmeter model**: SU8621 spec sheet. Range 0.26–63.4 gpm, accuracy ±(1% of reading + 0.5% of full scale), repeatability ±0.2% FS, resolution 0.02 gpm, response under 0.25 s. Each simulated run gets one fixed calibration error inside that spec.
+- **Flowmeter model**: SU8621 spec sheet. Range 0.26–63.4 gpm, accuracy ±(1% of reading + 0.5% of full scale), repeatability ±0.2% FS, resolution 0.02 gpm, response under 0.25 s. No calibration offset is added; the spec is shown as a band.
 - **Injectors**: 130 clean runs from Feb to Apr 2025, not labeled by injector. They're grouped by measured Cv with a Gaussian mixture, and the number of groups is chosen by the lowest BIC (1 to 8 tried), which gives 5 (A lowest Cv, E highest). Valve characterization runs (needle valve and ball valve folders) are left out.
 - **Uncertainty**: Cv uncertainty comes from the real runs using the team's WFTS_SAv4 method (Kline-McClintock, 95% prediction interval on the load-cell fit, PT error = 1% of reading + 2σ). The flowmeter tab combines the SU8621 spec with the same real PT error.
-- **Real vs simulated**: the app labels everything simulated, and a "Data sources" table at the bottom lists what is real, from spec sheets, estimated, assumed or simulated.
+- **Real vs simulated**: every live test, mission and fault is simulated and tagged SIMULATED. The injector Cv values, load-cell noise and pressure scatter come from the real files.
+- **Browser to Python**: the intro and the live panel post messages to the page when a button is pressed or a test ends; a small `st.components.v2` bridge in `app.py` passes them to Python.
 
 ## Files
 
 | File | What it does |
 |---|---|
-| `app.py` | Streamlit interface |
+| `app.py` | Page router, bridge, styling |
+| `wfts_stand.py` | The test stand block used by the home page and every mission |
 | `wfts_model.py` | Thermodynamic model, synthetic load cell signal, data reduction |
-| `wfts_viz.py` | Animated stand and injector drawings |
+| `wfts_intro.py` | Full-screen intro animation |
+| `wfts_tutorial.py` | Guided tour of the stand |
+| `wfts_missions.py` | Mission cards, mission pages, what-you-learned pages |
+| `wfts_faults.py` | Faults for the What broke? mission |
+| `wfts_viz.py` | Live panel: animated stand, readouts, graphs |
+| `static/fonts/` | Barlow and Barlow Condensed (SIL Open Font License) |
 | `data/injector_runs.csv` | One row per real run: injector, ΔP, Q, ṁ, Cv |
 | `data/injectors.csv` | Summary per injector |
 | `scripts/process_all.py` | Raw DAQ files → one row per flow |

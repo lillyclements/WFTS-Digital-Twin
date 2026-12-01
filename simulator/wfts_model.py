@@ -185,7 +185,34 @@ def reduce_trace(tr, detect_psi=25.0, start_trim_s=1.8, stop_trim_s=0.36):
     dp = tr.pt402.values[m].mean()
     dm = np.polyval(fit, tb) - np.polyval(fit, ta)
     q = q_from_mdot(mdot)
-    return dict(t_start=ta, t_stop=tb, fit=fit, mdot=mdot, dm=dm, dt=tb - ta, dp=dp, q=q, cv=cv_from_q(q, dp))
+    out = dict(t_start=ta, t_stop=tb, fit=fit, mdot=mdot, dm=dm, dt=tb - ta, dp=dp, q=q, cv=cv_from_q(q, dp))
+    out.update(lc_uncertainty(t[m], tr.lc_lbm.values[m], tr.pt402.values[m], fit, q, dp))
+    return out
+
+
+def lc_uncertainty(t, lc, p, fit, q, dp):
+    """Load-cell Cv uncertainty for one test, same method as the team's WFTS_SAv4 script (Kline-McClintock):
+        delta   = prediction error of the line fit at the start of the window (MATLAB polyval delta)
+        dmdot   = 4 delta / T                     (T = length of the steady window)
+        dP      = 1 % of reading + 2 sigma of PT402 over the window
+        dCv     = sqrt( dQ^2 / P + (dP Q / (2 P^1.5))^2 )"""
+    tt = t - t[0]
+    resid = lc - np.polyval(fit, t)
+    s_res = resid.std(ddof=2)
+    A = np.vstack([tt, np.ones_like(tt)]).T
+    x0 = np.array([tt[0], 1.0])
+    delta = s_res * np.sqrt(1 + x0 @ np.linalg.inv(A.T @ A) @ x0)
+    T = tt[-1]
+    mdot_unc = 4 * delta / T
+    q_unc = q_from_mdot(mdot_unc)
+    p_std = float(np.std(p))
+    p_unc = 0.01 * dp + 2 * p_std
+    cv_unc = np.sqrt(q_unc ** 2 / dp + (p_unc * q / (2 * dp ** 1.5)) ** 2) if dp > 0 else np.nan
+    cv = cv_from_q(q, dp)
+    return dict(s_res=float(s_res), delta=float(delta), T=float(T), mdot_unc=float(mdot_unc), q_unc=float(q_unc),
+                q_unc_pct=float(q_unc / q * 100) if q > 0 else np.nan, p_std=p_std, p_unc=float(p_unc),
+                p_unc_pct=float(p_unc / dp * 100) if dp > 0 else np.nan, cv_unc=float(cv_unc),
+                cv_unc_pct=float(cv_unc / cv * 100) if cv and np.isfinite(cv) and cv > 0 else np.nan)
 
 
 # ------------------------------------------------------------------ FS-102 flowmeter (ifm SU8621)
@@ -258,4 +285,20 @@ def live_traces(df, noise_resid_lbm, tare_lbm, p_std_frac, seed=0, fs_out=100.0)
     step = int(round(500 / fs_out))
     out = lc.iloc[::step].reset_index(drop=True)
     out["q_fm"] = np.interp(out.t, fm.t, fm.q_fm)
+    out["pt302"] = np.interp(out.t, df.t, df.p_tank)          # held at the start value before the valve opens
+    out["pi302"] = np.interp(out.t, df.t, df.p_press)
     return lc, out
+
+
+def quick_test(cv_inj, p_set_psig, flow_time_s, water_gal, noise_resid_lbm, tare_lbm, p_std_frac, seed=0,
+               p_unc_pct=5.0, **run_kwargs):
+    """One complete simulated test, reduced the same way as the stand page.
+    Returns a dict with the model output, the traces and both measurement results."""
+    r = Run(cv_inj=float(cv_inj), p_set_psig=float(p_set_psig), flow_time_s=float(flow_time_s),
+            water_gal=float(water_gal), **run_kwargs)
+    df, ran_dry, t_dry = simulate(r)
+    full, live = live_traces(df, noise_resid_lbm, tare_lbm, p_std_frac, seed=seed)
+    red = reduce_trace(full)
+    fm = reduce_flowmeter(live, p_unc_pct=p_unc_pct)
+    return dict(run=r, df=df, live=live, full=full, lc=red, fm=fm, ran_dry=ran_dry, t_dry=t_dry,
+                steady_s=(red["t_stop"] - red["t_start"]) if red else 0.0)
