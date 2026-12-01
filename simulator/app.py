@@ -218,7 +218,7 @@ elif view == "stand":
                 '<div><b>05</b>Click a part to see what it is. Double-click a value for the math.</div>'
                 '</div>', unsafe_allow_html=True)
     st.markdown('<div class="scrollhint">Scroll down for <b>missions</b> ↓</div>', unsafe_allow_html=True)
-    stand_panel(StandCfg(ns="stand"))
+    stand_panel(StandCfg(ns="stand", thermo=True))
     st.button("Clear my tests and reset", key="clear", on_click=reset_ns, args=("stand",))
     st.markdown("The load cells aren't very accurate, which is why the FS-102 flowmeter was needed.")
     st.markdown("<div style='height:30px'></div>", unsafe_allow_html=True)

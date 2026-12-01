@@ -29,7 +29,9 @@ streamlit run app.py
 ## How it works
 
 - **Flow path** (ox side of the P&ID): PI-302 → REG-302 → WT-202 → PBV-402 → FS-102 → PT402 → test article → catch tank on LC401-404
-- **Model** (`wfts_model.py`): transient mass and energy balances on the pressurant tank and WT-202 ullage, a steady-flow regulator (h_in = h_out), and steady flow through the feed line and injector, Q = Cv√(ΔP/SG).
+- **Model** (`wfts_model.py`): transient mass and energy balances on the pressurant tank and WT-202 ullage, including wall heat Q̇ = UA(T_amb − T_gas), a steady-flow regulator (h_in = h_out), and steady flow through the feed line and injector, Q = Cv√(ΔP/SG). UA = 0 gives the adiabatic limit.
+- **Heat loss** (home page, section 04): heat into each tank, gas temperature changes, and the feed-line water outlet temperature from ṁ·cp·dT = −Q̇. Room temperature, water temperature and the three UA values are set in the Heat transfer expander.
+- **Steady state vs isentropic** (home page, section 05): the full model against three no-regulator references using the same injector, feed line and water: steady state (pressure held at the setpoint), isentropic ullage (P·V^γ = const) and isothermal ullage (P·V = const). Also checks the pressurant tank temperature against T0·(P/P0)^((γ−1)/γ).
 - **Data reduction**: the same method as the team's `WFTS_SAv4` MATLAB script. The run starts when PT402 passes 25 psi, 1.8 s and 0.36 s are trimmed from the ends, the load cell slope gives ṁ, then Q = Δm/(ρΔt) and Cv = Q√(SG/ΔP).
 - **Flowmeter model**: SU8621 spec sheet. Range 0.26–63.4 gpm, accuracy ±(1% of reading + 0.5% of full scale), repeatability ±0.2% FS, resolution 0.02 gpm, response under 0.25 s. No calibration offset is added; the spec is shown as a band.
 - **Injectors**: 130 clean runs from Feb to Apr 2025, not labeled by injector. They're grouped by measured Cv with a Gaussian mixture, and the number of groups is chosen by the lowest BIC (1 to 8 tried), which gives 5 (A lowest Cv, E highest). Valve characterization runs (needle valve and ball valve folders) are left out.
@@ -43,7 +45,7 @@ streamlit run app.py
 |---|---|
 | `app.py` | Page router, bridge, styling |
 | `wfts_stand.py` | The test stand block used by the home page and every mission |
-| `wfts_model.py` | Thermodynamic model, synthetic load cell signal, data reduction |
+| `wfts_model.py` | Thermodynamic model (with wall heat), synthetic load cell signal, data reduction, `heat_summary`, `reference_cases`, `pressurant_isentropic_check`, `comparison_table` |
 | `wfts_intro.py` | Full-screen intro animation |
 | `wfts_tutorial.py` | Guided tour of the stand |
 | `wfts_missions.py` | Mission cards, mission pages, what-you-learned pages |
@@ -58,6 +60,7 @@ streamlit run app.py
 | `scripts/exclusion.py` | Exclusion step: writes `data/exclusion_manifest.csv` |
 | `config/exclusion.toml` | Exclusion thresholds |
 | `tests/test_exclusion.py` | Exclusion tests, including the 17-file regression check |
+| `tests/test_heat_and_isentropic.py` | Heat transfer and steady-state vs isentropic checks (no raw data needed) |
 
 The raw DAQ files aren't in this repo. To rebuild the tables:
 
@@ -85,7 +88,7 @@ The stand, the readouts and the graphs play back together in the browser (`wfts_
 ## Assumptions
 
 - N2 is an ideal gas with constant specific heats; water is incompressible, SG = 1
-- Pressurant tank and ullage are adiabatic
+- Pressurant tank and ullage exchange heat with the room through their walls, Q̇ = UA(T_amb − T_gas). The UA values (6 W/K pressurant tank, 3 W/K ullage, 2 W/K feed line) are estimates from natural convection, h ≈ 10 W/m²·K times the wall area, not measurements. UA = 0 is the adiabatic limit
 - Water side is quasi-steady (no line inertia); the first ~1.8 s of each run is skipped for this reason
 - The injector sprays into air, so the PT402 gauge reading equals the injector ΔP
 - Cv is a constant of the geometry (turbulent, non-cavitating flow)

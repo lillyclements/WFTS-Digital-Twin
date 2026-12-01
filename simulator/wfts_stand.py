@@ -60,10 +60,12 @@ class StandCfg:
     fault: str | None = None             # sensor fault applied to the traces (wfts_faults.apply_fault)
     tag: str = ""                        # extra key part, e.g. scenario id
     steps: bool = True                   # numbered headings
+    thermo: bool = False                 # heat-transfer inputs + the heat loss and isentropic sections
     show_files: bool = True
 
 
-DEFAULTS = dict(p_set=200, t_flow=10.0, water=7.0)
+DEFAULTS = dict(p_set=200, t_flow=10.0, water=7.0,
+                t_amb_C=20.0, t_water_C=20.0, ua_line=2.0, ua_press=6.0, ua_ullage=3.0)   # heat transfer (estimates)
 
 
 def _defaults(ns):
@@ -145,12 +147,27 @@ def stand_panel(cfg: StandCfg):
                    "Pressure WT-202 is held at. MEOP is 675 psig.")
     t_flow = slider(c2, "t_flow", "Flow time (s)", 2.0, 60.0, 0.5, "How long PBV-402 stays open.")
     water = slider(c3, "water", "Water loaded in WT-202 (gal)", 0.5, M.MAX_WATER_GAL, 0.25)
+    if cfg.thermo:
+        with st.expander("Heat transfer"):
+            h1, h2, h3, h4, h5 = st.columns(5)
+            slider(h1, "t_amb_C", "Room temperature (°C)", 0.0, 40.0, 0.5)
+            slider(h2, "t_water_C", "Water temperature (°C)", 0.0, 40.0, 0.5)
+            slider(h3, "ua_line", "Feed-line UA (W/K)", 0.0, 20.0, 0.5, "Estimate, not measured.")
+            slider(h4, "ua_press", "Pressurant tank UA (W/K)", 0.0, 50.0, 0.5,
+                   "Estimate, not measured: h ≈ 10 W/m²·K times the wall area. 0 = adiabatic.")
+            slider(h5, "ua_ullage", "Ullage UA (W/K)", 0.0, 30.0, 0.5, "Estimate, not measured. 0 = adiabatic.")
+    ss = st.session_state
+    heat = dict(t_amb_K=ss[f"{ns}_t_amb_C"] + 273.15, t_water_K=ss[f"{ns}_t_water_C"] + 273.15,
+                ua_line_w_k=float(ss[f"{ns}_ua_line"]), ua_press_w_k=float(ss[f"{ns}_ua_press"]),
+                ua_ullage_w_k=float(ss[f"{ns}_ua_ullage"]))
+    heat["t0_K"] = heat["t_amb_K"]                       # gas starts at room temperature
 
     # ------------------------------------------------------------------ solve
     run = M.Run(cv_inj=float(inj.cv) * cfg.cv_scale, p_set_psig=float(p_set), flow_time_s=float(t_flow),
-                water_gal=float(water), **cfg.run_kwargs)
+                water_gal=float(water), **{**heat, **cfg.run_kwargs})
     df, ran_dry, t_dry = M.simulate(run)
-    key = f"{ns}|{L}|{p_set}|{t_flow}|{water}|{cfg.tag}"
+    hk = "|".join(f"{v:g}" for v in heat.values()) if cfg.thermo else ""
+    key = f"{ns}|{L}|{p_set}|{t_flow}|{water}|{cfg.tag}|{hk}"
     seed = abs(hash(key)) % 2**32
     noise = NOISE[NOISE.injector == L]
     full, live = M.live_traces(df, noise.resid_lbm.values, float(inj.lc_tare_lbm), float(inj.p_std_pct) / 100, seed=seed)
@@ -211,7 +228,76 @@ def stand_panel(cfg: StandCfg):
         st.warning(f"WT-202 ran dry at {t_dry:.1f} s. Load more water or shorten the run.")
     if red is None and not cfg.fault:
         st.warning("PT402 never reached 25 psi, so there's no steady flow to measure. Raise the regulator pressure.")
+    if cfg.thermo:
+        thermo_sections(cfg, n + 1, df, run)
     return result
+
+
+# ------------------------------------------------------------------ heat loss + steady state vs isentropic
+def _pfig(height=360, ytitle=""):
+    import plotly.graph_objects as go
+    fig = go.Figure()
+    fig.update_layout(height=height, template="plotly_white", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="#FFFFFF",
+                      font=dict(family="Barlow, sans-serif", size=13, color="#2A3340"), margin=dict(l=60, r=20, t=30, b=50),
+                      legend=dict(orientation="h", x=0.5, xanchor="center", y=1.02, yanchor="bottom"))
+    fig.update_xaxes(title="time since PBV-402 opened (s)", gridcolor="#DCE4EE", zeroline=False)
+    fig.update_yaxes(title=ytitle, gridcolor="#DCE4EE", zeroline=False)
+    return fig
+
+
+def thermo_sections(cfg, n, df, run):
+    import plotly.graph_objects as go
+    t_room = run.t_amb_K - 273.15
+    h = M.heat_summary(df, run)
+
+    _head(cfg, n, 'Heat loss <span class="tag-sim">SIMULATED</span>')
+    c = st.columns(4)
+    c[0].metric("Ullage temperature change", f"{h['dT_ullage_K']:+.2f} K")
+    c[1].metric("Pressurant tank temperature change", f"{h['dT_press_K']:+.2f} K")
+    c[2].metric("Heat into pressurant tank", f"{h['e_press_J']:,.0f} J")
+    c[3].metric("Water temperature change, feed line", f"{h['dT_water_K']:+.4f} K")
+    fig = _pfig(ytitle="gas temperature (°C)")
+    fig.add_trace(go.Scatter(x=df.t, y=df.T_press_C, mode="lines", name="PI-302 pressurant gas", line=dict(color="#7C3AED", width=2)))
+    fig.add_trace(go.Scatter(x=df.t, y=df.T_ullage_C, mode="lines", name="WT-202 ullage gas", line=dict(color="#0E9F8E", width=2)))
+    fig.add_hline(y=t_room, line=dict(color="#5B6777", dash="dot"), annotation_text=f"room {t_room:.1f} °C")
+    st.plotly_chart(fig, width="stretch", config={"staticPlot": True})
+    st.caption("Wall heat into each gas: Q̇ = UA(T_amb − T_gas). Positive means heat flows into the gas. "
+               "The UA values are estimates; UA = 0 is the adiabatic case.")
+
+    _head(cfg, n + 1, 'Steady state vs isentropic <span class="tag-sim">SIMULATED</span>')
+    ref = M.reference_cases(run)
+    chk = M.pressurant_isentropic_check(df, run)
+    styles = [("Steady state", "steady", dict(color="#5B6777", dash="dash", width=2)),
+              ("Isentropic", "isen", dict(color="#E8571A", width=2)),
+              ("Isothermal", "isoth", dict(color="#0284C7", width=2))]
+    t1, t2, t3 = st.tabs(["Tank pressure", "Mass collected", "Pressurant tank temperature"])
+    with t1:
+        fig = _pfig(ytitle="WT-202 pressure (psig)")
+        for name, k, line in styles:
+            fig.add_trace(go.Scatter(x=ref.t, y=ref[f"p_{k}"], mode="lines", name=name, line=line))
+        fig.add_trace(go.Scatter(x=df.t, y=df.p_tank, mode="lines", name="Full model", line=dict(color="#0F1720", width=2.5)))
+        fig.update_yaxes(rangemode="tozero")
+        st.plotly_chart(fig, width="stretch", config={"staticPlot": True})
+    with t2:
+        fig = _pfig(ytitle="water collected (lbm)")
+        for name, k, line in styles:
+            fig.add_trace(go.Scatter(x=ref.t, y=ref[f"m_{k}"], mode="lines", name=name, line=line))
+        fig.add_trace(go.Scatter(x=df.t, y=df.m_catch_lbm, mode="lines", name="Full model", line=dict(color="#0F1720", width=2.5)))
+        st.plotly_chart(fig, width="stretch", config={"staticPlot": True})
+    with t3:
+        fig = _pfig(ytitle="PI-302 gas temperature (K)")
+        fig.add_trace(go.Scatter(x=chk.t, y=chk.T_isen_K, mode="lines", name="Isentropic, T0(P/P0)^((γ−1)/γ)",
+                                 line=dict(color="#E8571A", width=2)))
+        fig.add_trace(go.Scatter(x=chk.t, y=chk.T_model_K, mode="lines", name="Full model", line=dict(color="#0F1720", width=2.5)))
+        st.plotly_chart(fig, width="stretch", config={"staticPlot": True})
+        i = int(np.argmax(np.abs(chk.gap_K.values)))
+        st.caption(f"Largest gap between the model and the isentropic prediction: {chk.gap_K.iloc[i]:+.3f} K "
+                   f"at {chk.t.iloc[i]:.1f} s. Wall heat keeps the gas warmer than isentropic.")
+    tab = M.comparison_table(df, ref, run)
+    st.dataframe(tab.round(2), hide_index=True, width="stretch")
+    st.caption("With no pressure control, the isentropic (no heat) and isothermal (lots of heat) cases bracket what the "
+               "ullage gas actually does as the water leaves. The full model sits near steady state when the regulator "
+               "keeps up, because REG-302 keeps refilling the ullage from PI-302.")
 
 
 def fm_cv_unc(fm, red):
