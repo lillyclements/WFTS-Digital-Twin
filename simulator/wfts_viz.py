@@ -73,10 +73,16 @@ TEMPLATE = r"""
          border-radius:3px; padding:16px 18px; box-shadow:0 12px 32px rgba(15,23,32,0.18); font-size:14px; line-height:1.5;}
   #calc b {font-family:'Barlow Condensed',sans-serif; font-size:16px; letter-spacing:0.04em;}
   #calc .x {float:right; cursor:pointer; color:var(--mute);}
-  .tabs {display:flex; gap:28px; border-bottom:1px solid var(--line); margin:22px 0 8px 0;}
-  .tab {font-family:'Barlow Condensed',sans-serif; font-weight:600; letter-spacing:0.08em; text-transform:uppercase;
-        padding:10px 0; cursor:pointer; font-size:14px; color:var(--mute);}
-  .tab.on {color:var(--text); border-bottom:2px solid var(--ember);}
+  .tabs {display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:26px 0 10px 0;}
+  .tab {cursor:pointer; border:2px solid var(--line); background:var(--panel); padding:16px 20px; border-radius:4px; transition:all 0.15s;}
+  .tab:hover {border-color:#F2B79C;}
+  .tab .tt {font-family:'Barlow Condensed',sans-serif; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; font-size:22px; color:var(--mute);}
+  .tab .td {font-size:14px; color:var(--mute); margin-top:4px; line-height:1.4;}
+  .tab .tk {display:inline-block; font-family:'Barlow Condensed',sans-serif; font-size:12px; letter-spacing:0.14em; text-transform:uppercase;
+            padding:2px 8px; margin-top:8px; border:1px solid var(--line); color:var(--mute);}
+  .tab.on {border-color:var(--ember); background:#FFF6F1; box-shadow:0 4px 14px rgba(232,87,26,0.15);}
+  .tab.on .tt {color:var(--text);} .tab.on .td {color:#2A3340;} .tab.on .tk {border-color:var(--ember); color:var(--ember);}
+  .tabhint {font-size:13px; color:var(--mute); margin:0 0 6px 2px;}
   table.cmp {border-collapse:collapse; width:100%; font-size:14px; margin-top:8px;}
   table.cmp td, table.cmp th {border-bottom:1px solid var(--line); padding:9px 10px; text-align:left; vertical-align:top;}
   table.cmp th {font-family:'Barlow Condensed',sans-serif; letter-spacing:0.08em; text-transform:uppercase; font-weight:600; color:var(--mute);}
@@ -161,7 +167,15 @@ TEMPLATE = r"""
   <rect class="part" data-p="lc" x="626" y="334" width="150" height="90" rx="4"/>
 </svg>
 
-<div class="tabs"><div class="tab on" data-t="Lc">Load cells</div><div class="tab" data-t="Fm">Flowmeter · FS-102</div></div>
+<div class="tabs">
+  <div class="tab on" data-t="Lc"><div class="tt">Load cells · LC401–404</div>
+    <div class="td">Weigh the water landing in the catch tank. The slope of weight vs time gives the flow, so you get <b>one answer at the end of the test</b>.</div>
+    <span class="tk">Measures mass · result at the end</span></div>
+  <div class="tab" data-t="Fm"><div class="tt">Flowmeter · FS-102</div>
+    <div class="td">Sits in the pipe and reads the flow directly, <b>live, every 0.25 s</b>. No catch tank and no weighing needed.</div>
+    <span class="tk">Measures flow · live</span></div>
+</div>
+<div class="tabhint">Click a box to switch sensors. Both measure the same flow two different ways.</div>
 
 <div id="paneLc">
   <div id="chLc" style="height:320px;"></div>

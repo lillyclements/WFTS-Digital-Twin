@@ -23,7 +23,8 @@ import streamlit as st
 from wfts_intro import intro_html
 from wfts_tutorial import tutorial_html
 from wfts_stand import StandCfg, stand_panel, reset_ns, record_end, show_html, files_expander
-from wfts_missions import PAGES as MISSION_PAGES, missions_grid, learned_page, BY_ID
+from wfts_missions import PAGES as MISSION_PAGES, missions_grid, learned_page, BY_ID, points, TOTAL_PTS
+from wfts_master import master_html
 
 st.set_page_config(page_title="WFTS Injector Flow Simulator", layout="wide", initial_sidebar_state="collapsed")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -53,6 +54,16 @@ if ev is not None and getattr(ev, "event", None):
     msg = json.loads(ev.event)
     if msg.get("type") == "enter":
         st.session_state.view = "ask" if not st.session_state.get("asked") else "stand"
+    elif msg.get("type") == "hard_done":
+        S = st.session_state.setdefault("m_hard", {"step": 99})
+        if not S.get("done"):
+            S["res"] = {k: v for k, v in msg.items() if k != "type"}
+            S["done"] = f"Full stand lined up and both lines on target. Prize won: Lead Test Conductor."
+            S["shown"] = True                      # the prize animation already played in the game
+        st.session_state.view = "learned:hard"
+    elif msg.get("type") == "master_done":
+        st.session_state.master_shown = True
+        st.session_state.view = "stand"
     elif msg.get("type") == "tutorial_done":
         st.session_state.view = "stand"
     elif msg.get("type") == "end" and msg.get("key"):
@@ -154,6 +165,27 @@ st.markdown("""
   .chal {font-style:normal; font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:13px; letter-spacing:0.16em;
          text-transform:uppercase; background:#0F1720; color:#FFFFFF; padding:3px 9px; vertical-align:middle; margin-left:10px;}
   .mnum + .chal {display:inline-block; margin:10px 0 0 0;}
+  .ptag {font-style:normal; font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:13px; letter-spacing:0.14em;
+         border:1px solid #E8571A; color:#E8571A; padding:2px 8px; vertical-align:middle; margin-left:8px;}
+  .mnum ~ .ptag, .chal + .ptag {display:inline-block; margin-top:10px;}
+  .ptag.gold {border-color:#B7791F; color:#B7791F; background:#FFF7E0;}
+  .chal.hard {background:#E8571A;}
+  .wp {font-family:'Barlow Condensed',sans-serif; font-weight:700; font-size:34px !important; color:#B7791F !important; letter-spacing:0.08em;}
+  .score {display:flex; align-items:center; gap:18px; background:#FFFFFF; border:1px solid #C9D5E2; padding:14px 20px; margin:6px 0 16px 0;}
+  .score span {display:block; font-family:'Barlow Condensed',sans-serif; letter-spacing:0.16em; text-transform:uppercase; font-size:12px; color:#5B6777;}
+  .score b {font-family:'Barlow Condensed',sans-serif; font-size:34px; color:#E8571A;}
+  .score .bar {flex:1; height:10px; background:#E6EDF4;} .score .bar i {display:block; height:100%; background:#E8571A;}
+  .master {padding:18px 22px; margin:10px 0; border:2px solid #B7791F; background:#FFF7E0; font-size:17px;}
+  .master span {display:block; font-family:'Barlow Condensed',sans-serif; font-weight:700; letter-spacing:0.18em; text-transform:uppercase;
+                color:#B7791F; font-size:15px;}
+  div[class*="st-key-mcard_hard"] {border:2px solid #0F1720 !important; background:#0F1720 !important; min-height:0 !important; margin-top:8px;}
+  div[class*="st-key-mcard_hard"] .mt, div[class*="st-key-mcard_hard"] .md {color:#FFFFFF;}
+  div[class*="st-key-mcard_hard"] .mnum span {color:#9AA7B6;}
+  div[class*="st-key-mcard_hard"] button {background:#E8571A !important; border-color:#E8571A !important; max-width:320px;}
+  div[class*="st-key-mcard_hard"] button p {color:#FFFFFF !important;}
+  .pidcap {display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:8px 0 4px 0;}
+  .pidcap div {background:#FFFFFF; border:1px solid #C9D5E2; padding:10px 14px; font-size:14px;}
+  .pidcap b {font-family:'Barlow Condensed',sans-serif; letter-spacing:0.12em; text-transform:uppercase;}
   .foot {color:#5B6777; font-size:13px; border-top:1px solid #C9D5E2; margin-top:30px; padding-top:14px;}
 </style>
 """, unsafe_allow_html=True)
@@ -162,7 +194,8 @@ st.markdown("""
 def topbar(back=None):
     """Brand on the left; back arrow and nav on the right."""
     c1, c2, c3, c4, c5 = st.columns([4.4, 1.2, 1.1, 1.1, 1.2], vertical_alignment="center")
-    c1.markdown('<div class="brand"><i>/</i> WFTS <span>Injector flow simulator</span></div>', unsafe_allow_html=True)
+    c1.markdown(f'<div class="brand"><i>/</i> WFTS <span>Injector flow simulator</span>'
+                f'<em class="ptag">{points()} / {TOTAL_PTS} pts</em></div>', unsafe_allow_html=True)
     if back:
         c2.button(back[0], key="nav_back", on_click=nav, args=(back[1],), width="stretch")
     c3.button("Missions", key="nav_m", on_click=nav, args=("missions",), width="stretch")
@@ -195,6 +228,15 @@ elif view == "ask":
         c1.button("Show me around →", key="ask_yes", type="primary", on_click=nav, args=("tutorial",), width="stretch")
         c2.button("Skip, go to the stand", key="ask_no", on_click=nav, args=("stand",), width="stretch")
 
+elif view == "master":
+    st.markdown("""<style>
+      header[data-testid="stHeader"], [data-testid="stToolbar"] {display:none !important;}
+      .block-container {padding:0 !important; max-width:100% !important;}
+      iframe {position:fixed !important; inset:0 !important; width:100vw !important; height:100vh !important;
+              z-index:999990; border:none;}
+    </style>""", unsafe_allow_html=True)
+    show_html(master_html(points(), TOTAL_PTS), 900)
+
 elif view == "tutorial":
     st.markdown("""<style>
       header[data-testid="stHeader"], [data-testid="stToolbar"] {display:none !important;}
@@ -218,6 +260,12 @@ elif view == "stand":
                 '<div><b>05</b>Click a part to see what it is. Double-click a value for the math.</div>'
                 '</div>', unsafe_allow_html=True)
     st.markdown('<div class="scrollhint">Scroll down for <b>missions</b> ↓</div>', unsafe_allow_html=True)
+    if st.toggle("Show the full P&ID (lines 1 and 2)", key="show_pid"):
+        st.image(os.path.join(HERE, "static", "pid_full.png"), width="stretch")
+        st.markdown('<div class="pidcap"><div><b>Line 1 · fuel side</b><br>PI-301 → REG-301 → WT-201 → PBV-401 → PT401 → test article</div>'
+                    '<div><b>Line 2 · ox side</b><br>PI-302 → REG-302 → WT-202 → PBV-402 → FS-102 → PT402 → test article</div></div>',
+                    unsafe_allow_html=True)
+        st.caption("The simulator below runs line 2. Hard mode (mission 07) uses both lines.")
     stand_panel(StandCfg(ns="stand", thermo=True))
     st.button("Clear my tests and reset", key="clear", on_click=reset_ns, args=("stand",))
     st.markdown("The load cells aren't very accurate, which is why the FS-102 flowmeter was needed.")
