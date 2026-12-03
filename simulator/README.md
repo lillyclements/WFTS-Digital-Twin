@@ -24,6 +24,9 @@ streamlit run app.py
 - **Tour (optional):** after the intro, the app asks if you want a tour. It dims the screen except one part of the stand at a time and explains it: the injectors, Cv, PT402, the load cells, the flowmeter, and how Cv is calculated. The Tutorial button brings it back.
 - **Test stand (home):** pick an injector, set the run, watch the live test. Tabs for load cells and flowmeter, plus Cv vs Q. A big TRY MISSIONS button sits at the bottom.
 - **Missions:** six short learning games, each on the full test stand: Cv stays the same, Hit the test flow, Don't run dry, Name that injector, Which sensor wins?, What broke? Each starts with a click-through explainer, gives feedback after every test, has hints, and has no limit on tries. Nothing needs to be calculated by hand.
+- **Points:** every mission is worth points (100 to 500, harder = more). Finishing all seven unlocks the WFTS Master animation.
+- **Hard mode (mission 07):** the full P&ID with both water lines. Line up the valves, set REG-301 and REG-302 so line 2 flows 1.25× line 1, fire, and win the Lead Test Conductor prize. The valve line-up is our reading of the P&ID, not the lab's written procedure.
+- **Full P&ID toggle:** on the home page, shows the whole stand with line 1 (fuel side) and line 2 (ox side) labeled.
 - **What you learned:** after each mission: what you did (with your numbers), what the simulator did, and the theory.
 
 ## How it works
@@ -48,6 +51,9 @@ streamlit run app.py
 | `wfts_model.py` | Thermodynamic model (with wall heat), synthetic load cell signal, data reduction, `heat_summary`, `reference_cases`, `pressurant_isentropic_check`, `comparison_table` |
 | `wfts_intro.py` | Full-screen intro animation |
 | `wfts_tutorial.py` | Guided tour of the stand |
+| `wfts_hard.py` | Hard mode: full P&ID valve line-up and dual-line flow |
+| `wfts_master.py` | WFTS Master reward animation |
+| `static/pid_full.png` | The WFTS P&ID |
 | `wfts_missions.py` | Mission cards, mission pages, what-you-learned pages |
 | `wfts_faults.py` | Faults for the What broke? mission |
 | `wfts_viz.py` | Live panel: animated stand, readouts, graphs |

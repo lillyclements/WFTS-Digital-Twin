@@ -24,7 +24,7 @@ NOISE = pd.read_csv(os.path.join(HERE, "data", "lc_noise.csv"))                 
 MANIFEST = pd.read_csv(os.path.join(HERE, "data", "exclusion_manifest.csv"))    # from scripts/exclusion.py
 LETTERS = list(INJ.index)
 INJ_COLOR = {L: PALETTE[i % len(PALETTE)] for i, L in enumerate(LETTERS)}
-PANEL_H = 1830
+PANEL_H = 1960
 
 
 def injector_icon(color, size=70):

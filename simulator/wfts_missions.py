@@ -16,7 +16,9 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from wfts_stand import StandCfg, stand_panel, files_expander, INJ, LETTERS, INJ_COLOR, MANIFEST
+from wfts_stand import StandCfg, stand_panel, files_expander, show_html, INJ, LETTERS, INJ_COLOR, MANIFEST, RUNS, HERE
+from wfts_hard import hard_html
+import os
 from wfts_faults import FAULTS, HINTS, EXPLAIN, REAL, scenario
 
 TARGET_Q = 9.8               # gpm, typical test flow in the flowmeter CDR
@@ -27,13 +29,34 @@ BROKE_ROUNDS = 3
 FS = 63.4
 
 MISSIONS = [
-    dict(id="cv", title="Cv stays the same", blurb="Test one injector at low, medium and high pressure. Watch the flow change while Cv doesn't."),
-    dict(id="name", title="Name that injector", blurb="A mystery injector is on the stand. Run a test and figure out which one it is."),
-    dict(id="flow", title="Hit the test flow", blurb=f"Find the pressure that gives exactly {TARGET_Q} gpm."),
-    dict(id="dry", title="Don't run dry", blurb="The tank only holds 7 gal. Get the longest test you can without running out."),
-    dict(id="sensor", title="Which sensor wins?", blurb="Run any test and call it: were the load cells or the flowmeter more accurate?"),
-    dict(id="broke", title="What broke?", blurb="Three tests went wrong. Read the stand and find what broke in each.", challenge=True),
+    dict(id="cv", title="Cv stays the same", pts=100, blurb="Test one injector at low, medium and high pressure. Watch the flow change while Cv doesn't."),
+    dict(id="name", title="Name that injector", pts=100, blurb="A mystery injector is on the stand. Run a test and figure out which one it is."),
+    dict(id="flow", title="Hit the test flow", pts=150, blurb=f"Find the pressure that gives exactly {TARGET_Q} gpm."),
+    dict(id="dry", title="Don't run dry", pts=150, blurb="The tank only holds 7 gal. Get the longest test you can without running out."),
+    dict(id="sensor", title="Which sensor wins?", pts=200, blurb="Run any test and call it: were the load cells or the flowmeter more accurate?"),
+    dict(id="broke", title="What broke?", pts=300, blurb="Three tests went wrong. Read the stand and find what broke in each.", challenge=True),
+    dict(id="hard", title="Hard mode: the full stand", pts=500, hard=True,
+         blurb="The whole P&ID, both water lines. Line up every valve, set both regulators, and flow both lines on target. Win the prize."),
 ]
+TOTAL_PTS = sum(m["pts"] for m in MISSIONS)
+
+
+def points():
+    return sum(m["pts"] for m in MISSIONS if st.session_state.get(f"m_{m['id']}", {}).get("done"))
+
+
+def all_done():
+    return all(st.session_state.get(f"m_{m['id']}", {}).get("done") for m in MISSIONS)
+
+
+def master_button(nav, key):
+    """Shown once every challenge is done and the reward hasn't been watched yet."""
+    if all_done():
+        seen = st.session_state.get("master_shown")
+        st.markdown('<div class="master"><span>Every challenge complete</span>You have all '
+                    f'{TOTAL_PTS} points. ' + ("You're a WFTS Master." if seen else "Your reward is waiting.") + '</div>',
+                    unsafe_allow_html=True)
+        st.button("Watch it again" if seen else "Unlock WFTS Master →", key=key, type="primary", on_click=nav, args=("master",))
 BY_ID = {m["id"]: m for m in MISSIONS}
 
 
@@ -85,7 +108,9 @@ def hints(mid, lines):
 
 def header(mid, goal):
     n = [x["id"] for x in MISSIONS].index(mid) + 1
-    ch = ' <em class="chal">Challenge</em>' if BY_ID[mid].get("challenge") else ""
+    m = BY_ID[mid]
+    ch = (' <em class="chal">Challenge</em>' if m.get("challenge") else "") + (' <em class="chal hard">Hard mode</em>' if m.get("hard") else "")
+    ch += f' <em class="ptag">{m["pts"]} pts</em>'
     st.markdown(f'<div class="brief"><div class="kick">Mission {n:02d}</div><h2>{BY_ID[mid]["title"]}{ch}</h2>'
                 f'<div class="goal"><span>Goal</span>{goal}</div></div>', unsafe_allow_html=True)
 
@@ -96,8 +121,8 @@ def win(mid, S, nav):
         return
     if not S.get("shown"):
         S["shown"] = True
-        st.markdown(f'<div class="win"><div><span>Mission complete</span><b>Success</b><p>{S["done"]}</p></div></div>',
-                    unsafe_allow_html=True)
+        st.markdown(f'<div class="win"><div><span>Mission complete</span><b>Success</b><p>{S["done"]}</p>'
+                    f'<p class="wp">+{BY_ID[mid]["pts"]} points</p></div></div>', unsafe_allow_html=True)
     st.markdown(f'<div class="done"><span>Mission complete</span>{S["done"]}</div>', unsafe_allow_html=True)
     c1, c2, _ = st.columns([1.3, 1, 2])
     c1.button("See what you learned →", key=f"learn_{mid}", type="primary", on_click=nav, args=(f"learned:{mid}",),
@@ -117,7 +142,9 @@ def intro(mid, slides, S):
         st.markdown(f'<div class="kick">Mission {n:02d} · {BY_ID[mid]["title"]}</div><div class="dots">{dots}</div>'
                     f'<div class="sn">{step + 1} / {len(slides)}</div><h2>{title}</h2>', unsafe_allow_html=True)
         st.markdown(body)
-        if fig:
+        if fig and isinstance(fig[0], str):
+            st.image(fig[0], width="stretch")
+        elif fig:
             st.plotly_chart(fig[0](), width="stretch", config={"staticPlot": True})
         c1, c2, _, c4 = st.columns([1, 1.4, 2, 1])
         if step > 0 and c1.button("← Back", key=f"sl_b_{mid}", width="stretch"):
@@ -566,7 +593,65 @@ def m_broke(nav):
     _bottom()
 
 
-PAGES = dict(cv=m_cv, flow=m_flow, dry=m_dry, name=m_name, sensor=m_sensor, broke=m_broke)
+# ================================================================ 7. hard mode: the full stand
+PID_IMG = os.path.join(HERE, "static", "pid_full.png")
+HARD_TARGET, HARD_TOL = 1.25, 0.03
+_side = RUNS[RUNS.injector == "D"].groupby("side").cv.mean()
+HARD_CV1, HARD_CV2 = round(float(_side["fuel"]), 3), round(float(_side["ox"]), 3)   # real means, Injector D group
+
+SL_HARD = [
+    ("Let's see what you learned",
+     "Every mission so far used half the stand. Now you run a **full test, the way it's done in real life**: the whole "
+     "system, both water lines, every valve. This is the real WFTS P&ID.", PID_IMG),
+    ("Two lines, one test article",
+     "The stand has **two water lines**. They feed the two sides of the test article, like the fuel and oxidizer sides of "
+     "an engine.\n\n"
+     "| | Line 1 (fuel side) | Line 2 (ox side) |\n| --- | --- | --- |\n"
+     "| Gas tank → regulator | PI-301 → REG-301 | PI-302 → REG-302 |\n| Run tank | WT-201 | WT-202 |\n"
+     "| Main valve | PBV-401 | PBV-402 |\n| Pressure sensor | PT401 | PT402 |\n| Flowmeter | none | FS-102 |"),
+    ("What opening a valve does",
+     "**Open** lets fluid through. **Closed** blocks it. What that means depends on the valve's job:\n\n"
+     "- **Vent**: open dumps gas to the room. Close it or the tank can't hold pressure.\n"
+     "- **Gas supply**: open lets nitrogen into the tank. Open it so something pushes the water.\n"
+     "- **Crossover**: open mixes line 1 and line 2. Close it to keep them separate.\n"
+     "- **Fill / drain**: open refills tanks or empties the catch tank. Close both for a test.\n"
+     "- **Main valve**: open starts the test. It stays closed until you fire.\n\n"
+     "**NO** means normally open (open with no air), **NC** means normally closed."),
+    ("How the stand measures it",
+     "- **PT401 and PT402** read the push on each line (ΔP).\n"
+     "- **Flow comes from FS-102 whenever it's in range** (0.26 to 63.4 gpm). It's live and it's the main sensor.\n"
+     "- The **load cells are the backup**: the stand only uses them when the flowmeter is out of range, like a very low or very "
+     "high pressure flow.\n"
+     "- **FS-102 is only on line 2.** Line 1 has no flowmeter, so line 1's flow comes from the load cells.\n\n"
+     "Both lines spray into the same catch tank, so you **fire one line at a time**."),
+    ("Your mission",
+     "1. **Line up the valves.** Click a valve to open or close it. **Double-click** to read what it does.\n"
+     f"2. **Set REG-301 and REG-302** so line 2 flows **{HARD_TARGET}×** as much as line 1. The two sides have different Cv, "
+     "so equal pressures won't do it.\n3. **Fire each line**, one at a time.\n\n"
+     f"Worth **{BY_ID['hard']['pts']} points**, and there's a prize at the end."),
+]
+
+
+def m_hard(nav):
+    S = _S("hard", lambda: dict(uid=random.randrange(10**6)))
+    if not intro("hard", SL_HARD, S):
+        return
+    header("hard", f"Line up the full stand, then flow line 2 at {HARD_TARGET}× line 1 (±{HARD_TOL * 100:.0f}%).")
+    hints("hard", [
+        "Valves marked NO are open with no air. On a gas tank that means venting, so they have to close.",
+        "Gas only goes into the tanks, water only goes to the test article. Anything that crosses line 1 and line 2 over, "
+        "fills a tank or drains the catch tank stays closed.",
+        "Flow goes with √P, so the flow ratio depends on the ratio of the two pressures. After a miss, the game tells you "
+        "the pressure ratio you need.",
+    ])
+    if S.get("done"):
+        win("hard", S, nav)
+    show_html(hard_html(HARD_CV1, HARD_CV2, HARD_TARGET, HARD_TOL), 920)
+    st.caption("Simulated. The two sides of the test article use the real average Cv of the fuel-side and ox-side runs in the "
+               "Injector D group.")
+
+
+PAGES = dict(cv=m_cv, flow=m_flow, dry=m_dry, name=m_name, sensor=m_sensor, broke=m_broke, hard=m_hard)
 
 
 # ================================================================ what you learned
@@ -604,10 +689,23 @@ def _did(mid, S):
         parts = [f"{FAULTS[s['fault']].lower()} (Injector {s['letter']}, "
                  f"{'first try' if s['tries'] == 1 else str(s['tries']) + ' tries'})" for s in S["solved"]]
         return "You diagnosed three broken tests from the sensor data alone: " + "; ".join(parts) + "."
+    if mid == "hard" and S.get("res"):
+        r = S["res"]
+        n = int(r.get("fires", 2))
+        return (f"You ran a full test on both lines. You closed the vents, crossover, fill and drain, and opened both gas supplies. "
+                f"Then you set REG-301 to {r.get('p1', 0):.0f} psig and REG-302 to {r.get('p2', 0):.0f} psig and fired each line.\n\n"
+                f"Line 1 flowed **{r.get('q1', 0):.2f} gpm** (from the load cells, since line 1 has no flowmeter). "
+                f"Line 2 flowed **{r.get('q2', 0):.2f} gpm** (from FS-102, which was in range). "
+                f"Ratio: {r.get('ratio', 0):.3f}, after {n} firings.")
     return "You haven't finished this mission yet."
 
 
 MACHINE = {
+    "hard": "It measured each line the way the real stand does:\n\n"
+            "- **Line 2:** FS-102, because it was in range. The load cells would only be used if it weren't.\n"
+            "- **Line 1:** the load cells, because there's no flowmeter on that line.\n"
+            "- **ΔP:** PT401 and PT402.\n\n"
+            "Each line follows Q = Cv√ΔP. The water itself was simulated from each side's Cv and your two pressures.",
     "cv": "For every test, the simulator ran the tank model (nitrogen pushing water out of WT-202 while REG-302 holds "
           "the pressure), built the load-cell signal with real noise from our tests, then did what the team's MATLAB "
           "script does: found the steady window, fit a straight line to the weight to get the mass flow ṁ, and turned "
@@ -630,6 +728,11 @@ MACHINE = {
 }
 
 THEORY = {
+    "hard": "Each line follows Q = Cv√ΔP. Line 2 needs more flow but its side has a smaller Cv, so it needs more pressure. "
+            "Flow only grows with the square root of pressure:\n\n"
+            "$$\\frac{Q_2}{Q_1} = \\frac{C_{v2}}{C_{v1}}\\sqrt{\\frac{P_2}{P_1}}$$\n\n"
+            "That's the mixture ratio from the intro: an engine sets its fuel-to-oxidizer split with the Cv of each injector "
+            "side and the pressure on each line. It only works if the lines stay separate, which is why the crossover has to be closed.",
     "cv": "Water speeds up through the injector holes. From Bernoulli, the speed goes with the square root of the "
           "pressure drop, so\n\n$$Q = C_v\\sqrt{\\frac{\\Delta P}{SG}}$$\n\n"
           "Cv depends only on the injector's shape: hole size, number of holes, edges. Pressure doesn't change the "
@@ -673,6 +776,7 @@ def learned_page(mid, nav):
             st.markdown(f'<div class="lh">{h}</div>', unsafe_allow_html=True)
             st.markdown(body)
     st.markdown("<div style='height:24px'></div>", unsafe_allow_html=True)
+    master_button(nav, "l_master")
     c1, c2, c3, _ = st.columns([1, 1, 1, 2])
 
     def again():
@@ -685,18 +789,31 @@ def learned_page(mid, nav):
 
 
 def missions_grid(nav):
+    pts = points()
     st.markdown('<div class="learn-head"><div class="kick">Missions</div><h1>Pick a mission</h1>'
-                '<div class="sub2">Short games on the full test stand. Each one starts with a quick explainer.</div></div>',
-                unsafe_allow_html=True)
-    for row in range(0, len(MISSIONS), 3):
+                '<div class="sub2">Short games on the full test stand. Each one starts with a quick explainer, and each one '
+                'is worth points. The harder it is, the more it\'s worth.</div></div>'
+                f'<div class="score"><div><span>Your points</span><b>{pts}</b> / {TOTAL_PTS}</div>'
+                f'<div class="bar"><i style="width:{pts / TOTAL_PTS * 100:.0f}%"></i></div></div>', unsafe_allow_html=True)
+    master_button(nav, "g_master")
+    normal = [m for m in MISSIONS if not m.get("hard")]
+    for row in range(0, len(normal), 3):
         cols = st.columns(3)
-        for col, m in zip(cols, MISSIONS[row:row + 3]):
+        for col, m in zip(cols, normal[row:row + 3]):
             i = MISSIONS.index(m) + 1
             S = st.session_state.get(f"m_{m['id']}", {})
             status = "complete" if S.get("done") else ("started" if S else "")
             with col.container(key=f"mcard_{m['id']}"):
-                ch = '<em class="chal">Challenge · hardest</em>' if m.get("challenge") else ""
+                ch = '<em class="chal">Challenge</em>' if m.get("challenge") else ""
                 st.markdown(f'<div class="mnum">{i:02d}<span class="{"c" if S.get("done") else ""}">{status}</span></div>{ch}'
+                            f'<em class="ptag">{m["pts"]} pts</em>'
                             f'<div class="mt">{m["title"]}</div><div class="md">{m["blurb"]}</div>', unsafe_allow_html=True)
                 st.button("Start →" if not S else "Continue →", key=f"go_{m['id']}", width="stretch",
                           on_click=nav, args=(f"mission:{m['id']}",))
+    h = BY_ID["hard"]
+    S = st.session_state.get("m_hard", {})
+    with st.container(key="mcard_hard"):
+        st.markdown(f'<div class="mnum">07<span class="{"c" if S.get("done") else ""}">{"complete" if S.get("done") else ""}</span></div>'
+                    f'<em class="chal hard">Hard mode · hardest</em><em class="ptag gold">{h["pts"]} pts + prize</em>'
+                    f'<div class="mt">{h["title"]}</div><div class="md">{h["blurb"]}</div>', unsafe_allow_html=True)
+        st.button("Start hard mode →" if not S else "Continue →", key="go_hard", on_click=nav, args=("mission:hard",))
