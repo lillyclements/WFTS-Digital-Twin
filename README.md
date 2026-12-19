@@ -26,5 +26,15 @@ The initial default is deionized water at 22 °C. Temperature remains configurab
 
 ## Repository workflow
 
-Development occurs on feature branches and is merged through reviewed pull requests. The first implementation branch is `chore/repo-scaffold`.
+Development occurs on feature branches and is merged through reviewed pull requests. Historical-data inventory work is developed on `feature/data-inventory`.
+
+## Build the historical-data inventory
+
+Place the WFTS archives in `data/raw/`, then run:
+
+```powershell
+python scripts/build_inventory.py
+```
+
+The script reads ZIP members directly without extracting them. It writes a detailed ignored inventory to `data/processed/` and a reviewable manifest to `docs/data_manifest.csv`.
 
