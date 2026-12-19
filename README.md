@@ -2,7 +2,7 @@
 
 Interactive thermodynamic simulator of the USC Liquid Propulsion Laboratory Water Flow Test Stand (WFTS), built for AME 310 (Engineering Thermodynamics I).
 
-**Live app:** [PASTE STREAMLIT LINK HERE]
+**Live app:** https://wfts-digital-twin.streamlit.app
 
 ## Run the app locally
 
